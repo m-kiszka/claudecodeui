@@ -6,9 +6,9 @@ import { api, readApiErrorMessage } from '@/shared/api';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import type { Plugin } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
+import { invalidateToolRendererModules } from '@/modules/plugins/tool-renderers/loadToolRendererModule';
 
 const MAX_FETCH_RETRIES = 5;
-
 
 type PluginsContextValue = {
   plugins: Plugin[];
@@ -30,6 +30,12 @@ export function usePlugins() {
   }
   return context;
 }
+
+/** Like usePlugins, for components that also render outside the provider (exports, tests): no plugins there. */
+export function useOptionalPlugins(): Plugin[] {
+  return useContext(PluginsContext)?.plugins ?? NO_PLUGINS;
+}
+const NO_PLUGINS: Plugin[] = [];
 
 /** Mounted by the app root so the plugins and project-workspace modules can read and mutate installed plugins through usePlugins. */
 export function PluginsProvider({ children }: { children: ReactNode }) {
@@ -111,6 +117,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       const res = await api.plugins.uninstall(name);
       const data = await res.json();
       if (res.ok) {
+        invalidateToolRendererModules(name);
         await refreshPlugins();
         return { success: true };
       }
@@ -125,6 +132,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       const res = await api.plugins.update(name);
       const data = await res.json();
       if (res.ok) {
+        invalidateToolRendererModules(name);
         await refreshPlugins();
         return { success: true };
       }

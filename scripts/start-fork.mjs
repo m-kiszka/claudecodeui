@@ -87,6 +87,44 @@ buildIfChanged({
   stampFile: 'dist-server/.fork-build-stamp',
 });
 
+/**
+ * Warns when Windows Firewall blocks the node.exe this runs on for private
+ * networks: other devices then cannot reach the app, though it answers fine
+ * on this machine. Windows adds such rules on its own when its "allow
+ * access?" prompt for a new Node version is dismissed. Reading rules needs no
+ * administrator rights; fixing them does, so this only points at the script.
+ */
+function warnIfFirewallBlocksNode() {
+  if (process.platform !== 'win32') return;
+  let node;
+  try {
+    // nvm reaches Node through a link; the firewall matches the real file.
+    node = fs.realpathSync(process.execPath);
+  } catch {
+    return;
+  }
+  const quoted = `'${node.replace(/'/g, "''")}'`;
+  const query = [
+    `@(Get-NetFirewallApplicationFilter -Program ${quoted} -ErrorAction SilentlyContinue | Get-NetFirewallRule |`,
+    "Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and",
+    "($_.Profile -eq 'Any' -or ($_.Profile.ToString() -split ',\\s*') -contains 'Private') }).Count",
+  ].join(' ');
+  const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', query], {
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  const blockingRules = result.status === 0 ? Number.parseInt(result.stdout, 10) : 0;
+  if (!(blockingRules > 0)) return;
+  console.warn([
+    '',
+    'Warning: Windows Firewall blocks this Node on private networks, so other',
+    `devices cannot reach port ${PORT} (${node}).`,
+    'Fix it with: powershell -ExecutionPolicy Bypass -File scripts\\allow-lan-access.ps1',
+    '',
+  ].join('\n'));
+}
+warnIfFirewallBlocksNode();
+
 const server = spawn('npm', ['run', 'server'], {
   stdio: 'inherit',
   shell: true,

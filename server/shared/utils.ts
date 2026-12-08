@@ -1373,6 +1373,69 @@ export async function extractFirstValidJsonlData<T>(
   return null;
 }
 
+/**
+ * Like `extractFirstValidJsonlData`, but returns the extracted value of the
+ * last row that yields one. Reads the file backwards in chunks, so finding a
+ * value near the end of a large transcript does not read all of it.
+ */
+export async function extractLastValidJsonlData<T>(
+  filePath: string,
+  extractor: (parsedJson: unknown) => T | null | undefined,
+  chunkSize = 64 * 1024
+): Promise<T | null> {
+  let handle: fs.promises.FileHandle | undefined;
+  try {
+    handle = await fs.promises.open(filePath, 'r');
+    let position = (await handle.stat()).size;
+    // Bytes of a row that started before the chunk read last; joined with the
+    // end of the next (earlier) chunk before it is parsed.
+    let carry = Buffer.alloc(0);
+
+    while (position > 0) {
+      const length = Math.min(chunkSize, position);
+      position -= length;
+      const chunk = Buffer.alloc(length);
+      await handle.read(chunk, 0, length, position);
+      const buffer = Buffer.concat([chunk, carry]);
+
+      // Split on newline bytes, not characters, so a multi-byte character cut
+      // by the chunk boundary is never decoded halfway.
+      let end = buffer.length;
+      for (let index = buffer.length - 1; index >= -1; index -= 1) {
+        if (index >= 0 && buffer[index] !== 0x0a) {
+          continue;
+        }
+        if (index < 0 && position > 0) {
+          // The first row of this chunk may continue in the earlier chunk.
+          carry = buffer.subarray(0, end);
+          break;
+        }
+        const line = buffer.subarray(index + 1, end).toString('utf8').trim();
+        end = Math.max(index, 0);
+        if (!line) {
+          continue;
+        }
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const extracted = extractor(parsed);
+        if (extracted) {
+          return extracted;
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed or missing artifacts so full scans keep progressing.
+  } finally {
+    await handle?.close();
+  }
+
+  return null;
+}
+
 // ---------------------------
 //----------------- CLAUDE TRANSCRIPT ROW UTILITIES ------------
 /**

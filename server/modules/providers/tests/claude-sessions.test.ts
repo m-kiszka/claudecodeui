@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import nodeFs from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -8,7 +8,7 @@ import test from 'node:test';
 import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
 import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
 import { ClaudeSessionSynchronizer } from '@/modules/providers/list/claude/claude-session-synchronizer.provider.js';
-import { buildLookupMap, extractFirstValidJsonlData } from '@/shared/utils.js';
+import { buildLookupMap, extractFirstValidJsonlData, extractLastValidJsonlData } from '@/shared/utils.js';
 
 async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
@@ -2409,5 +2409,105 @@ test('a stopped response becomes an interrupted marker instead of disappearing',
     assert.equal(messages.length, 1);
     assert.equal(messages[0]?.interrupted, true);
     assert.equal(messages[0]?.role, 'assistant');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Project folders renamed on disk
+// ---------------------------------------------------------------------------
+
+/** A transcript whose rows ran in the given working directories, in order. */
+async function writeTranscriptInFolders(filePath: string, sessionId: string, cwds: string[]): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const rows = cwds.map((cwd, index) => JSON.stringify({
+    type: index % 2 === 0 ? 'user' : 'assistant',
+    uuid: `msg-${index}`,
+    sessionId,
+    cwd,
+    message: { role: index % 2 === 0 ? 'user' : 'assistant', content: `turn ${index}` },
+  }));
+  await writeFile(filePath, `${rows.join('\n')}\n`, 'utf8');
+}
+
+const projectFolderName = (folder: string) => folder.replace(/[^A-Za-z0-9]/g, '-');
+
+async function withRenamedProject(
+  runTest: (context: { home: string; oldFolder: string; newFolder: string }) => Promise<void>,
+): Promise<void> {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-renamed-'));
+  const oldFolder = path.join(home, 'Projects', 'old-name');
+  const newFolder = path.join(home, 'Projects', 'new-name');
+  // Only the new folder exists: the project was renamed.
+  await mkdir(newFolder, { recursive: true });
+  const restoreHomeDir = patchHomeDir(home);
+  try {
+    await withIsolatedDatabase(() => runTest({ home, oldFolder, newFolder }));
+  } finally {
+    restoreHomeDir();
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+test('a session continued after its folder was renamed belongs to the new folder', { concurrency: false }, async () => {
+  await withRenamedProject(async ({ home, oldFolder, newFolder }) => {
+    const transcript = path.join(home, '.claude', 'projects', projectFolderName(newFolder), 'renamed-1.jsonl');
+    await writeTranscriptInFolders(transcript, 'renamed-1', [oldFolder, oldFolder, newFolder]);
+
+    const sessionId = await new ClaudeSessionSynchronizer().synchronizeFile(transcript);
+
+    assert.equal(sessionsDb.getSessionById(sessionId!)?.project_path, newFolder);
+  });
+});
+
+test('a session moved with its renamed folder belongs to the new folder before it is continued', { concurrency: false }, async () => {
+  await withRenamedProject(async ({ home, oldFolder, newFolder }) => {
+    const transcript = path.join(home, '.claude', 'projects', projectFolderName(newFolder), 'renamed-2.jsonl');
+    await writeTranscriptInFolders(transcript, 'renamed-2', [oldFolder, oldFolder]);
+
+    const sessionId = await new ClaudeSessionSynchronizer().synchronizeFile(transcript);
+
+    assert.equal(sessionsDb.getSessionById(sessionId!)?.project_path, newFolder);
+  });
+});
+
+test('an older copy of a session left under the old folder does not take the session back', { concurrency: false }, async () => {
+  await withRenamedProject(async ({ home, oldFolder, newFolder }) => {
+    const projects = path.join(home, '.claude', 'projects');
+    const oldCopy = path.join(projects, projectFolderName(oldFolder), 'renamed-3.jsonl');
+    const current = path.join(projects, projectFolderName(newFolder), 'renamed-3.jsonl');
+    await writeTranscriptInFolders(oldCopy, 'renamed-3', [oldFolder]);
+    await writeTranscriptInFolders(current, 'renamed-3', [oldFolder, newFolder]);
+    const past = new Date(Date.now() - 60_000);
+    await utimes(oldCopy, past, past);
+
+    const synchronizer = new ClaudeSessionSynchronizer();
+    const sessionId = await synchronizer.synchronizeFile(current);
+    assert.equal(await synchronizer.synchronizeFile(oldCopy), null);
+    await synchronizer.synchronize();
+
+    const session = sessionsDb.getSessionById(sessionId!);
+    assert.equal(session?.project_path, newFolder);
+    assert.equal(session?.jsonl_path, current);
+  });
+});
+
+test('extractLastValidJsonlData finds the last match across chunk boundaries and multi-byte text', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-last-row-'));
+  try {
+    const filePath = path.join(tmp, 'rows.jsonl');
+    const rows = Array.from({ length: 40 }, (_, index) => JSON.stringify({ index, text: 'zażółć gęślą jaźń '.repeat(index % 5) }));
+    await writeFile(filePath, `${rows.join('\n')}\n{"index": 99, "half-written`, 'utf8');
+    const lastIndex = (chunkSize: number) => extractLastValidJsonlData(
+      filePath,
+      (row) => (row as { index?: number }).index,
+      chunkSize,
+    );
+
+    for (const chunkSize of [7, 64, 1 << 20]) {
+      assert.equal(await lastIndex(chunkSize), 39, `chunk size ${chunkSize}`);
+    }
+    assert.equal(await extractLastValidJsonlData(filePath, (row) => ((row as { index?: number }).index === 3 ? 'third' : null), 5), 'third');
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
   }
 });

@@ -1,12 +1,14 @@
 import os from 'node:os';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readdir, readFile, stat } from 'node:fs/promises';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import { claudeShellSessions } from '@/modules/providers/services/claude-shell-sessions.service.js';
 import {
   buildLookupMap,
   extractFirstValidJsonlData,
+  extractLastValidJsonlData,
   findFilesRecursivelyCreatedAfter,
   normalizeSessionName,
   readFileTimestamps,
@@ -16,6 +18,11 @@ import type { IProviderSessionSynchronizer } from '@/shared/interfaces.js';
 /** How many leading rows may come before a cleared conversation's `/clear`. */
 const CLEAR_COMMAND_SCAN_ROWS = 12;
 const CLEAR_COMMAND_TAG = /<command-name>\/(clear|reset|new)<\/command-name>/;
+
+/** The name Claude gives a project's folder under ~/.claude/projects. */
+function encodeProjectFolderName(projectPath: string): string {
+  return projectPath.replace(/[^A-Za-z0-9]/g, '-');
+}
 
 type ParsedSession = {
   sessionId: string;
@@ -65,7 +72,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
       }
 
       const parsed = await this.processSessionFile(filePath, nameMap);
-      if (!parsed) {
+      if (!parsed || (await this.isOlderCopy(parsed.sessionId, filePath))) {
         continue;
       }
 
@@ -98,7 +105,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
 
     const nameMap = await buildLookupMap(path.join(this.claudeHome, 'history.jsonl'), 'sessionId', 'display');
     const parsed = await this.processSessionFile(filePath, nameMap);
-    if (!parsed) {
+    if (!parsed || (await this.isOlderCopy(parsed.sessionId, filePath))) {
       return null;
     }
 
@@ -159,6 +166,62 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
     return session.session_id;
   }
 
+  /**
+   * True when the session is already indexed from another transcript file of
+   * the same session that is newer. Copying a project's folder under
+   * ~/.claude/projects after renaming the project leaves two files with one
+   * session id; the old copy must not take the session back to the old folder.
+   */
+  private async isOlderCopy(sessionId: string, filePath: string): Promise<boolean> {
+    const existing = sessionsDb.getSessionByProviderSessionId(sessionId);
+    const indexedPath = existing?.jsonl_path;
+    if (!indexedPath || path.resolve(indexedPath) === path.resolve(filePath)) {
+      return false;
+    }
+    try {
+      const [indexed, candidate] = await Promise.all([stat(indexedPath), stat(filePath)]);
+      return indexed.mtimeMs > candidate.mtimeMs;
+    } catch {
+      // The indexed file is gone: this copy takes over.
+      return false;
+    }
+  }
+
+  /**
+   * The folder a session belongs to: the working directory of its latest row,
+   * so a session continued after its project folder was renamed follows the
+   * folder. When that folder no longer exists, a folder next to it whose
+   * encoded name matches the transcript's folder under ~/.claude/projects
+   * (where the transcript was moved after renaming) is taken instead.
+   */
+  private async resolveProjectPath(filePath: string, firstCwd: string): Promise<string> {
+    const lastCwd = await extractLastValidJsonlData(filePath, (rawData) => {
+      const cwd = (rawData as Record<string, unknown>).cwd;
+      return typeof cwd === 'string' && cwd ? cwd : null;
+    });
+    const projectPath = lastCwd ?? firstCwd;
+    if (existsSync(projectPath)) {
+      return projectPath;
+    }
+
+    const folderName = path.basename(path.dirname(filePath));
+    if (folderName === encodeProjectFolderName(projectPath)) {
+      return projectPath;
+    }
+    const parent = path.dirname(projectPath);
+    try {
+      for (const entry of await readdir(parent, { withFileTypes: true })) {
+        const candidate = path.join(parent, entry.name);
+        if (entry.isDirectory() && encodeProjectFolderName(candidate) === folderName) {
+          return candidate;
+        }
+      }
+    } catch {
+      // The parent folder is gone too; keep the recorded path.
+    }
+    return projectPath;
+  }
+
   private async startsWithClearCommand(filePath: string): Promise<boolean> {
     try {
       const content = await readFile(filePath, 'utf8');
@@ -194,6 +257,7 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
     if (!parsed) {
       return null;
     }
+    parsed.projectPath = await this.resolveProjectPath(filePath, parsed.projectPath);
 
     // A transcript a session's context was cleared off stays on disk as an
     // earlier part of that conversation. Re-indexing it would list it as a

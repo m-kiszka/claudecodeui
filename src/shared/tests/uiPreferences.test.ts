@@ -42,6 +42,7 @@ test('a fresh install gets the documented defaults', () => {
     autoScroll: true,
     queueInterrupts: false,
     enterSteers: false,
+    speakSessionNames: false,
   });
 });
 

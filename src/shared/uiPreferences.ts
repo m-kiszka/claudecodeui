@@ -24,6 +24,8 @@ export type UiPreferences = {
   handoffAndClear: boolean;
   /** Keeps the transcript scrolled to the newest content while the user is at the bottom. */
   autoScroll: boolean;
+  /** Says the project and session name after the notification sound. */
+  speakSessionNames: boolean;
 };
 
 export type UiPreferenceKey = keyof UiPreferences;
@@ -43,6 +45,7 @@ const DEFAULTS: UiPreferences = {
   enterSteers: false,
   handoffAndClear: false,
   autoScroll: true,
+  speakSessionNames: false,
 };
 
 const PREFERENCE_KEYS = Object.keys(DEFAULTS) as UiPreferenceKey[];

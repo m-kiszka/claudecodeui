@@ -589,10 +589,9 @@
   }
 
   /*
-   * No content-visibility here: LazyMessageRow already unmounts rows far from
-   * the viewport. Skipping paint on top of that left mounted rows at an
-   * estimated height until they reached the viewport edge, and the late
-   * correction fought fast (momentum) scrolling, snapping the view back.
+   * No `content-visibility: auto` here: its placeholder heights resize rows
+   * during upward scrolls and WebKit/Firefox do not compensate, so the
+   * transcript jumps. LazyMessageRow already unmounts off-screen content.
    */
   .chat-message {
     contain: layout style paint;

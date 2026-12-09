@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Bot, Pin, User, X } from 'lucide-react';
+import { ArrowRight, Bot, Maximize2, Pin, User, X } from 'lucide-react';
 
 import type { MessageBookmark } from '@/shared/types';
 import { useMessageBookmarksContext } from '@/modules/chat/context/MessageBookmarksContext';
+import MessageBookmarkPreview from '@/modules/chat/transcript/MessageBookmarkPreview';
 
 function formatBookmarkTime(timestamp: string): string {
   const date = new Date(timestamp);
@@ -23,6 +24,8 @@ export default function MessageBookmarksMenu() {
   const bookmarks = useMessageBookmarksContext();
   // Whether the list is open; a click outside or Escape closes it.
   const [isOpen, setIsOpen] = useState(false);
+  // The bookmark open in the preview window; the window outlives the closed list.
+  const [previewed, setPreviewed] = useState<MessageBookmark | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const count = bookmarks?.bookmarks.length ?? 0;
 
@@ -48,7 +51,13 @@ export default function MessageBookmarksMenu() {
 
   const jumpTo = (bookmark: MessageBookmark) => {
     setIsOpen(false);
+    setPreviewed(null);
     bookmarks.jumpToBookmark(bookmark);
+  };
+
+  const openPreview = (bookmark: MessageBookmark) => {
+    setIsOpen(false);
+    setPreviewed(bookmark);
   };
 
   return (
@@ -106,6 +115,15 @@ export default function MessageBookmarksMenu() {
                   </div>
                   <button
                     type="button"
+                    onClick={() => openPreview(bookmark)}
+                    title={t('bookmarks.preview')}
+                    aria-label={t('bookmarks.preview')}
+                    className="mt-1.5 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/bookmark:opacity-100"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => jumpTo(bookmark)}
                     title={t('bookmarks.jump')}
                     aria-label={t('bookmarks.jump')}
@@ -132,6 +150,13 @@ export default function MessageBookmarksMenu() {
           </ul>
         </div>
       )}
+
+      <MessageBookmarkPreview
+        bookmark={previewed}
+        loadBookmarkedMessage={bookmarks.loadBookmarkedMessage}
+        onJump={jumpTo}
+        onClose={() => setPreviewed(null)}
+      />
     </div>
   );
 }

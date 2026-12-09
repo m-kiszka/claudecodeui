@@ -412,6 +412,11 @@
     "triggerWithCount": "Bookmarked messages ({{count}})",
     "heading": "Bookmarks",
     "jump": "Go to message",
+    "preview": "Open in a window",
+    "previewTitle": "Bookmarked message",
+    "previewLoading": "Loading the message…",
+    "previewMissing": "This message is no longer in the conversation. Its saved start:",
+    "close": "Close",
     "fromUser": "You",
     "fromAssistant": "Reply"
   },

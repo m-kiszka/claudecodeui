@@ -38,15 +38,19 @@ vi.mock('@/shared/api', () => ({ api: apiMock }));
 
 const reply1: ChatMessage = { type: 'assistant', content: 'Here is the migration plan', timestamp: '2026-12-01T10:00:05.000Z' };
 
-async function renderBookmarks(sessionId: string | null = 'session-1') {
+async function renderBookmarks(
+  sessionId: string | null = 'session-1',
+  { onScreen = [] as ChatMessage[], fullTranscript = [] as ChatMessage[] } = {},
+) {
   const { useMessageBookmarks } = await import('@/modules/chat/hooks/useMessageBookmarks');
   const jumpToMessage = vi.fn();
+  const loadFullTranscript = vi.fn(async () => fullTranscript);
   const rendered = renderHook(
-    ({ id }: { id: string | null }) => useMessageBookmarks({ sessionId: id, jumpToMessage }),
+    ({ id }: { id: string | null }) => useMessageBookmarks({ sessionId: id, jumpToMessage, chatMessages: onScreen, loadFullTranscript }),
     { initialProps: { id: sessionId } },
   );
   await waitFor(() => assert.ok(apiMock.messageBookmarks.mock.calls.length > 0 || !sessionId));
-  return { rendered, jumpToMessage };
+  return { rendered, jumpToMessage, loadFullTranscript };
 }
 
 const settle = () => act(async () => {
@@ -158,4 +162,33 @@ test('switching sessions never shows the previous session\'s bookmarks', async (
   serverList = [];
   rendered.rerender({ id: 'session-2' });
   assert.deepEqual(rendered.result.current?.bookmarks, [], 'empty before the new list arrives');
+});
+
+// A bookmark keeps the first 200 characters; the window shows the rest.
+const longText = `Here is the migration plan. ${'Back up every table first. '.repeat(12)}Then migrate.`;
+const fullReply: ChatMessage = { ...reply1, content: longText };
+const savedBookmark: MessageBookmark = {
+  bookmarkId: 7, messageTimestamp: '2026-12-01T10:00:00.000Z', messageType: 'assistant', snippet: longText.slice(0, 200), createdAt: null,
+};
+
+test('opening a bookmark finds the whole message on screen without loading anything', async () => {
+  const { rendered, loadFullTranscript } = await renderBookmarks('session-1', { onScreen: [fullReply] });
+
+  const message = await rendered.result.current?.loadBookmarkedMessage(savedBookmark);
+  assert.equal(message, fullReply);
+  assert.equal(loadFullTranscript.mock.calls.length, 0);
+});
+
+test('a bookmarked message older than the loaded part is found in the whole conversation', async () => {
+  const { rendered, loadFullTranscript } = await renderBookmarks('session-1', { fullTranscript: [fullReply] });
+
+  assert.equal(await rendered.result.current?.loadBookmarkedMessage(savedBookmark), fullReply);
+  assert.equal(loadFullTranscript.mock.calls.length, 1);
+});
+
+test('a message no longer in the conversation is reported missing, not swapped for a neighbour', async () => {
+  const neighbour: ChatMessage = { type: 'assistant', content: 'Something else entirely', timestamp: '2026-12-01T10:00:01.000Z' };
+  const { rendered } = await renderBookmarks('session-1', { onScreen: [neighbour], fullTranscript: [neighbour] });
+
+  assert.equal(await rendered.result.current?.loadBookmarkedMessage(savedBookmark), null);
 });

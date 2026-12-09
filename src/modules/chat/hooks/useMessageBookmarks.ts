@@ -46,6 +46,27 @@ function findMatchingBookmark(bookmarks: MessageBookmark[], target: BookmarkTarg
   return nearest;
 }
 
+/**
+ * The loaded message a bookmark names: same row type and text start, nearest in
+ * time. Unlike a search jump it never settles for a message that merely sits
+ * near that time, so a preview cannot show the wrong text.
+ */
+function findBookmarkedMessage(messages: ChatMessage[], bookmark: MessageBookmark): ChatMessage | null {
+  const bookmarkTime = Date.parse(bookmark.messageTimestamp);
+  let nearest: ChatMessage | null = null;
+  let nearestDistance = Infinity;
+  for (const message of messages) {
+    const target = readBookmarkTarget(message);
+    if (!target || target.messageType !== bookmark.messageType || target.snippet !== bookmark.snippet) continue;
+    const distance = Math.abs(Date.parse(target.messageTimestamp) - bookmarkTime);
+    if (distance < nearestDistance) {
+      nearest = message;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 const isSameTarget = (a: BookmarkTarget, b: BookmarkTarget) => (
   a.messageTimestamp === b.messageTimestamp && a.messageType === b.messageType && a.snippet === b.snippet
 );
@@ -65,6 +86,10 @@ type UseMessageBookmarksArgs = {
   /** The app session id; null for a chat that has not been sent yet. */
   sessionId: string | null;
   jumpToMessage: (target: SearchTarget) => void;
+  /** The messages on screen now, searched first when a bookmark is opened. */
+  chatMessages: ChatMessage[];
+  /** Loads the whole conversation, for a bookmarked message older than the loaded part. */
+  loadFullTranscript: () => Promise<ChatMessage[]>;
 };
 
 /**
@@ -76,7 +101,12 @@ type UseMessageBookmarksArgs = {
  * server's own once nothing is left in flight, which also undoes a change the
  * server refused.
  */
-export function useMessageBookmarks({ sessionId, jumpToMessage }: UseMessageBookmarksArgs): MessageBookmarksContextValue | null {
+export function useMessageBookmarks({
+  sessionId,
+  jumpToMessage,
+  chatMessages,
+  loadFullTranscript,
+}: UseMessageBookmarksArgs): MessageBookmarksContextValue | null {
   // The list the message pins and the bookmark menu render, optimistic while a
   // change is in flight. Tagged with its session so a switch shows no stale
   // list before the new one loads.
@@ -91,6 +121,12 @@ export function useMessageBookmarks({ sessionId, jumpToMessage }: UseMessageBook
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const pendingCountRef = useRef(0);
   const nextTemporaryIdRef = useRef(-1);
+  // Read through a ref: the context must not change with every streamed token,
+  // or every message row would re-render with it.
+  const chatMessagesRef = useRef(chatMessages);
+  useEffect(() => {
+    chatMessagesRef.current = chatMessages;
+  }, [chatMessages]);
 
   useEffect(() => {
     sessionIdRef.current = sessionId;
@@ -178,6 +214,11 @@ export function useMessageBookmarks({ sessionId, jumpToMessage }: UseMessageBook
     jumpToMessage({ snippet: bookmark.snippet, timestamp: bookmark.messageTimestamp });
   }, [jumpToMessage]);
 
+  const loadBookmarkedMessage = useCallback(async (bookmark: MessageBookmark) => (
+    findBookmarkedMessage(chatMessagesRef.current, bookmark)
+    ?? findBookmarkedMessage(await loadFullTranscript(), bookmark)
+  ), [loadFullTranscript]);
+
   return useMemo(() => (sessionId ? {
     bookmarks,
     findBookmark,
@@ -185,5 +226,6 @@ export function useMessageBookmarks({ sessionId, jumpToMessage }: UseMessageBook
     toggleBookmark,
     removeBookmark,
     jumpToBookmark,
-  } : null), [bookmarks, canBookmark, findBookmark, jumpToBookmark, removeBookmark, sessionId, toggleBookmark]);
+    loadBookmarkedMessage,
+  } : null), [bookmarks, canBookmark, findBookmark, jumpToBookmark, loadBookmarkedMessage, removeBookmark, sessionId, toggleBookmark]);
 }

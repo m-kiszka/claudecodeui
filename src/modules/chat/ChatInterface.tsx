@@ -530,6 +530,8 @@ function ChatInterface({
   const messageBookmarks = useMessageBookmarks({
     sessionId: selectedSession?.id || currentSessionId || null,
     jumpToMessage,
+    chatMessages,
+    loadFullTranscript,
   });
 
   const userPrompts = useMemo(() => findUserPrompts(chatMessages), [chatMessages]);

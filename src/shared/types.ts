@@ -590,6 +590,12 @@ export type MessageBookmarksContextValue = {
   toggleBookmark: (message: ChatMessage) => void;
   removeBookmark: (bookmark: MessageBookmark) => void;
   jumpToBookmark: (bookmark: MessageBookmark) => void;
+  /**
+   * The whole bookmarked message, for reading it on its own. Loads the rest of
+   * the conversation when the message is older than the loaded part; null
+   * when it is no longer in the conversation (an edit replaced it, say).
+   */
+  loadBookmarkedMessage: (bookmark: MessageBookmark) => Promise<ChatMessage | null>;
 };
 
 // ---------------------------

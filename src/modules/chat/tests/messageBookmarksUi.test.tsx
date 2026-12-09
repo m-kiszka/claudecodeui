@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, test, vi } from 'vitest';
 
 import '@/modules/i18n';
@@ -28,6 +28,7 @@ function createContextValue(bookmarks: MessageBookmark[]): MessageBookmarksConte
     toggleBookmark: vi.fn(),
     removeBookmark: vi.fn(),
     jumpToBookmark: vi.fn(),
+    loadBookmarkedMessage: vi.fn(async () => ({ ...userTurn, content: 'Plan the database migration\n\nStart with the users table.' })),
   };
 }
 
@@ -59,7 +60,7 @@ test('a bookmarked message shows a pressed pin, and the list jumps to it and rem
 
   fireEvent.click(screen.getByRole('button', { name: 'Bookmarked messages (1)' }));
   const list = screen.getByRole('dialog', { name: 'Bookmarks' });
-  fireEvent.click(list.querySelector('li button') as HTMLElement);
+  fireEvent.click(list.querySelector('button[aria-label="Go to message"]') as HTMLElement);
   assert.equal((value.jumpToBookmark as ReturnType<typeof vi.fn>).mock.calls[0]?.[0], bookmark);
   assert.equal(screen.queryByRole('dialog'), null, 'the list closes on the jump');
 
@@ -92,4 +93,19 @@ test('the text in the list can be selected without jumping, and a plain click st
   window.getSelection()?.removeAllRanges();
   fireEvent.click(text);
   assert.equal(jumps.mock.calls.length, 1);
+});
+
+test('a bookmark opens in a window with the whole message, which can go to it', async () => {
+  const value = createContextValue([bookmark]);
+  renderWith(value);
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmarked messages (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open in a window' }));
+
+  const preview = await screen.findByRole('dialog', { name: 'Bookmarked message' });
+  await waitFor(() => assert.match(preview.textContent ?? '', /Start with the users table/));
+  assert.equal(screen.queryByRole('dialog', { name: 'Bookmarks' }), null, 'the list closed behind it');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Go to message' }));
+  assert.equal((value.jumpToBookmark as ReturnType<typeof vi.fn>).mock.calls[0]?.[0], bookmark);
+  assert.equal(screen.queryByRole('dialog', { name: 'Bookmarked message' }), null, 'the window closes on the jump');
 });

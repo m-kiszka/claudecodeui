@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Pin, User, X } from 'lucide-react';
+import { ArrowRight, Bot, Pin, User, X } from 'lucide-react';
 
 import type { MessageBookmark } from '@/shared/types';
 import { useMessageBookmarksContext } from '@/modules/chat/context/MessageBookmarksContext';
@@ -79,10 +79,18 @@ export default function MessageBookmarksMenu() {
               const RoleIcon = bookmark.messageType === 'user' ? User : Bot;
               return (
                 <li key={bookmark.bookmarkId} className="group/bookmark flex items-start gap-1 rounded-md hover:bg-accent">
-                  <button
-                    type="button"
-                    onClick={() => jumpTo(bookmark)}
-                    className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left focus:outline-none focus-visible:bg-accent"
+                  {/*
+                    The text is not a button, so it can be selected and copied:
+                    a click jumps only when it did not end a selection. The
+                    arrow is the jump for the keyboard and screen readers.
+                  */}
+                  <div
+                    onClick={(event) => {
+                      const selection = window.getSelection();
+                      if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+                      jumpTo(bookmark);
+                    }}
+                    className="flex min-w-0 flex-1 cursor-pointer select-text items-start gap-2 px-2 py-1.5"
                   >
                     <RoleIcon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1">
@@ -95,6 +103,15 @@ export default function MessageBookmarksMenu() {
                         {formatBookmarkTime(bookmark.messageTimestamp)}
                       </span>
                     </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpTo(bookmark)}
+                    title={t('bookmarks.jump')}
+                    aria-label={t('bookmarks.jump')}
+                    className="mt-1.5 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/bookmark:opacity-100"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"

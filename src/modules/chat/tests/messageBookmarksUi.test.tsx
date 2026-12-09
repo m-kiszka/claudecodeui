@@ -73,3 +73,23 @@ test('outside a live session, such as an export, there is no pin', () => {
   renderWith(null);
   assert.equal(screen.queryByRole('button', { name: 'Bookmark this message' }), null);
 });
+
+test('the text in the list can be selected without jumping, and a plain click still jumps', () => {
+  const value = createContextValue([bookmark]);
+  renderWith(value);
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmarked messages (1)' }));
+  const text = screen.getByRole('dialog').querySelector('li span.line-clamp-2') as HTMLElement;
+  const jumps = value.jumpToBookmark as ReturnType<typeof vi.fn>;
+
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.click(text);
+  assert.equal(jumps.mock.calls.length, 0, 'ending a selection does not jump');
+  assert.ok(screen.getByRole('dialog'), 'the list stays open');
+
+  window.getSelection()?.removeAllRanges();
+  fireEvent.click(text);
+  assert.equal(jumps.mock.calls.length, 1);
+});

@@ -411,6 +411,7 @@
     "trigger": "Bookmarked messages",
     "triggerWithCount": "Bookmarked messages ({{count}})",
     "heading": "Bookmarks",
+    "jump": "Go to message",
     "fromUser": "You",
     "fromAssistant": "Reply"
   },

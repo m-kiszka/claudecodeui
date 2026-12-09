@@ -20,6 +20,8 @@ export type {
 } from '@/modules/database/repositories/session-drafts.db.js';
 export { sessionsDb } from '@/modules/database/repositories/sessions.db.js';
 export { sessionPinsDb } from '@/modules/database/repositories/session-pins.db.js';
+// messageBookmarksDb: used by Providers to persist each user's bookmarked chat messages.
+export { messageBookmarksDb } from '@/modules/database/repositories/message-bookmarks.db.js';
 export { userDb } from '@/modules/database/repositories/users.js';
 // userPreferencesDb: used by the User module to persist the settings that used to live in browser localStorage.
 export { userPreferencesDb } from '@/modules/database/repositories/user-preferences.db.js';

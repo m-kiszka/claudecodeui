@@ -405,6 +405,15 @@
     "forkFromHere": "Fork from here",
     "answeredBy": "Answered by {{model}}"
   },
+  "bookmarks": {
+    "add": "Bookmark this message",
+    "remove": "Remove bookmark",
+    "trigger": "Bookmarked messages",
+    "triggerWithCount": "Bookmarked messages ({{count}})",
+    "heading": "Bookmarks",
+    "fromUser": "You",
+    "fromAssistant": "Reply"
+  },
   "export": {
     "trigger": "Export conversation",
     "heading": "Export as",

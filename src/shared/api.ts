@@ -283,6 +283,15 @@ export const api = {
   pinnedSessions: (options: ApiRequestOptions = {}) => get('/api/providers/sessions/pinned', options),
   setSessionPinned: (sessionId: string, isPinned: boolean, options: ApiRequestOptions = {}) =>
     put(`/api/providers/sessions/${encodeURIComponent(sessionId)}/pin`, { isPinned }, options),
+  messageBookmarks: (sessionId: string, options: ApiRequestOptions = {}) =>
+    get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/bookmarks`, options),
+  addMessageBookmark: (
+    sessionId: string,
+    bookmark: { messageTimestamp: string; messageType: string; snippet: string },
+    options: ApiRequestOptions = {},
+  ) => post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/bookmarks`, bookmark, options),
+  removeMessageBookmark: (sessionId: string, bookmarkId: number, options: ApiRequestOptions = {}) =>
+    del(`/api/providers/sessions/${encodeURIComponent(sessionId)}/bookmarks/${bookmarkId}`, undefined, options),
   recentConversations: ({ limit = 40, offset = 0 }: { limit?: number; offset?: number } = {}) =>
     get(`/api/providers/sessions/recent${query({ limit, offset })}`),
   providerSessionId: (sessionId: string) =>

@@ -12,11 +12,13 @@ import { sessionConversationsSearchService } from '@/modules/providers/services/
 import { remoteControlService } from '@/modules/providers/services/remote-control.service.js';
 import { sideQuestionsService } from '@/modules/providers/services/side-questions.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
+import { messageBookmarksService } from '@/modules/providers/services/message-bookmarks.service.js';
 import type {
   CustomProviderModelEffort,
   CustomProviderModelInput,
   LLMProvider,
   McpScope,
+  MessageBookmarkInput,
   McpTransport,
   ProviderSkillCreateFile,
   ProviderSkillCreateInput,
@@ -1031,6 +1033,64 @@ router.put(
     }
     const sessions = sessionsService.setSessionPinned(userId, sessionId, isPinned);
     res.json(createApiSuccessResponse({ sessions }));
+  }),
+);
+
+/** The longest message start a bookmark keeps: enough to find and recognize the message. */
+const MAX_BOOKMARK_SNIPPET_LENGTH = 200;
+const BOOKMARK_MESSAGE_TYPES = new Set(['user', 'assistant']);
+
+const parseMessageBookmarkInput = (body: unknown): MessageBookmarkInput => {
+  const fields = (body ?? {}) as Record<string, unknown>;
+  const timestamp = typeof fields.messageTimestamp === 'string' ? fields.messageTimestamp.trim() : '';
+  if (!timestamp || !Number.isFinite(Date.parse(timestamp))) {
+    throw new AppError('messageTimestamp must be an ISO timestamp.', { code: 'INVALID_MESSAGE_BOOKMARK', statusCode: 400 });
+  }
+  const messageType = typeof fields.messageType === 'string' ? fields.messageType : '';
+  if (!BOOKMARK_MESSAGE_TYPES.has(messageType)) {
+    throw new AppError('messageType must be "user" or "assistant".', { code: 'INVALID_MESSAGE_BOOKMARK', statusCode: 400 });
+  }
+  const snippet = typeof fields.snippet === 'string' ? fields.snippet.trim().slice(0, MAX_BOOKMARK_SNIPPET_LENGTH) : '';
+  if (!snippet) {
+    throw new AppError('snippet must not be empty.', { code: 'INVALID_MESSAGE_BOOKMARK', statusCode: 400 });
+  }
+  return { messageTimestamp: new Date(timestamp).toISOString(), messageType, snippet };
+};
+
+const parseBookmarkId = (value: unknown): number => {
+  const bookmarkId = Number(readPathParam(value, 'bookmarkId'));
+  if (!Number.isSafeInteger(bookmarkId) || bookmarkId <= 0) {
+    throw new AppError('Invalid bookmarkId.', { code: 'INVALID_PATH_PARAMETER', statusCode: 400 });
+  }
+  return bookmarkId;
+};
+
+router.get(
+  '/sessions/:sessionId/bookmarks',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readPinUserId(req);
+    const sessionId = parseSessionId(req.params.sessionId);
+    res.json(createApiSuccessResponse({ bookmarks: messageBookmarksService.listBookmarks(userId, sessionId) }));
+  }),
+);
+
+router.post(
+  '/sessions/:sessionId/bookmarks',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readPinUserId(req);
+    const sessionId = parseSessionId(req.params.sessionId);
+    const bookmark = parseMessageBookmarkInput(req.body);
+    res.json(createApiSuccessResponse({ bookmarks: messageBookmarksService.addBookmark(userId, sessionId, bookmark) }));
+  }),
+);
+
+router.delete(
+  '/sessions/:sessionId/bookmarks/:bookmarkId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readPinUserId(req);
+    const sessionId = parseSessionId(req.params.sessionId);
+    const bookmarkId = parseBookmarkId(req.params.bookmarkId);
+    res.json(createApiSuccessResponse({ bookmarks: messageBookmarksService.removeBookmark(userId, sessionId, bookmarkId) }));
   }),
 );
 

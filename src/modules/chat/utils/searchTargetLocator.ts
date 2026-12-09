@@ -47,48 +47,55 @@ function normalizeSearchSnippet(snippet: string): string {
     .trim();
 }
 
+/** The index among `indices` whose message is closest in time to `targetTime`, or -1. */
+function findNearestInTime(messages: ChatMessage[], indices: Iterable<number>, targetTime: number): number {
+  let closestIndex = -1;
+  let closestDistance = Infinity;
+
+  for (const index of indices) {
+    const messageTime = new Date(messages[index].timestamp).getTime();
+    if (!Number.isFinite(messageTime)) {
+      continue;
+    }
+
+    const distance = Math.abs(messageTime - targetTime);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  }
+
+  return closestIndex;
+}
+
 /**
  * Returns the index of the best match, or -1 when the target is not in the
- * loaded transcript. The snippet is authoritative; the timestamp only breaks a
- * tie when no snippet matched, mirroring what the previous DOM scan did.
+ * loaded transcript. The snippet is authoritative; the timestamp picks among
+ * several messages that contain it (a repeated "continue", say) and stands in
+ * for it when no snippet matched, mirroring what the previous DOM scan did.
  */
 export function findSearchTargetIndex(
   messages: ChatMessage[],
   target: SearchTarget,
 ): number {
+  const targetTime = target.timestamp ? new Date(target.timestamp).getTime() : Number.NaN;
+  const hasTargetTime = Number.isFinite(targetTime);
+
   if (target.snippet) {
     const phrase = normalizeSearchSnippet(target.snippet);
     if (phrase.length >= MIN_SNIPPET_LENGTH) {
-      const matchIndex = messages.findIndex((message) =>
-        getSearchableText(message).includes(phrase),
+      const matchIndices = messages.flatMap((message, index) =>
+        getSearchableText(message).includes(phrase) ? [index] : [],
       );
-      if (matchIndex >= 0) {
-        return matchIndex;
+      if (matchIndices.length > 0) {
+        const nearestMatch = hasTargetTime ? findNearestInTime(messages, matchIndices, targetTime) : -1;
+        return nearestMatch >= 0 ? nearestMatch : matchIndices[0];
       }
     }
   }
 
-  if (target.timestamp) {
-    const targetTime = new Date(target.timestamp).getTime();
-    if (Number.isFinite(targetTime)) {
-      let closestIndex = -1;
-      let closestDistance = Infinity;
-
-      for (const [index, message] of messages.entries()) {
-        const messageTime = new Date(message.timestamp).getTime();
-        if (!Number.isFinite(messageTime)) {
-          continue;
-        }
-
-        const distance = Math.abs(messageTime - targetTime);
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestIndex = index;
-        }
-      }
-
-      return closestIndex;
-    }
+  if (hasTargetTime) {
+    return findNearestInTime(messages, messages.keys(), targetTime);
   }
 
   return -1;

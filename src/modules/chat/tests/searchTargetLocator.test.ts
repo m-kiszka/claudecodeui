@@ -74,6 +74,20 @@ test('the timestamp is only a fallback when the snippet misses', () => {
   assert.equal(index, 2);
 });
 
+test('the timestamp picks among several messages that contain the snippet', () => {
+  const repeated: ChatMessage[] = [
+    message('continue with the next step please', '2024-01-01T10:00:00.000Z'),
+    message('done with the first step', '2024-01-01T10:01:00.000Z'),
+    message('continue with the next step please', '2024-01-01T10:02:00.000Z'),
+  ];
+
+  assert.equal(findSearchTargetIndex(repeated, {
+    snippet: 'continue with the next step please',
+    timestamp: '2024-01-01T10:02:03.000Z',
+  }), 2);
+  assert.equal(findSearchTargetIndex(repeated, { snippet: 'continue with the next step please' }), 0, 'without a time, the first match');
+});
+
 test('an empty transcript reports a miss', () => {
   assert.equal(findSearchTargetIndex([], { snippet: 'anything at all here' }), -1);
 });

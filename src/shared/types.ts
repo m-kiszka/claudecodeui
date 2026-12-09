@@ -558,6 +558,42 @@ export type SideQuestionEvent = {
 
 // ---------------------------
 
+//----------------- CHAT MESSAGE BOOKMARKS ------------
+
+/**
+ * A message the user bookmarked in a conversation, as the server lists it.
+ * Transcript rows have no id that survives a reload across providers, so the
+ * message is named by its UTC ISO timestamp, its chat row type and the start
+ * of its text; jumping to it resolves that pair like a sidebar search hit.
+ * `bookmarkId` is negative while an optimistic add has not been confirmed.
+ */
+export type MessageBookmark = {
+  bookmarkId: number;
+  messageTimestamp: string;
+  messageType: string;
+  snippet: string;
+  createdAt: string | null;
+};
+
+/**
+ * What the chat module shares with every message row and the bookmark list:
+ * the open session's bookmarks and the actions on them. Provided by
+ * ChatInterface only for a live session, so an exported render or a chat that
+ * has no session yet shows no bookmark controls.
+ */
+export type MessageBookmarksContextValue = {
+  bookmarks: MessageBookmark[];
+  /** The bookmark that names this message, or null when it has none or cannot have one. */
+  findBookmark: (message: ChatMessage) => MessageBookmark | null;
+  /** False for rows that cannot be bookmarked: tool calls, reasoning, markers and empty text. */
+  canBookmark: (message: ChatMessage) => boolean;
+  toggleBookmark: (message: ChatMessage) => void;
+  removeBookmark: (bookmark: MessageBookmark) => void;
+  jumpToBookmark: (bookmark: MessageBookmark) => void;
+};
+
+// ---------------------------
+
 //----------------- CHAT SESSION STORE ------------
 
 /** A provider-agnostic transcript event as normalized by the backend adapters, with all kind-specific fields kept flat; it is the shape the session store holds and that chat converts into ChatMessage for rendering, so treat it as the wire contract rather than a view model. */

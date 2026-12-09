@@ -279,6 +279,26 @@ CREATE TABLE IF NOT EXISTS session_pins (
 CREATE INDEX IF NOT EXISTS idx_session_pins_user_order ON session_pins(user_id, pin_id DESC);
 `;
 
+/**
+ * Database migrations create the per-user message bookmarks. A transcript row
+ * has no id that is stable across providers and reloads, so a bookmark names
+ * its message by the row's timestamp and the start of its text, the same pair
+ * the chat's jump-to-search-result already resolves.
+ */
+export const MESSAGE_BOOKMARKS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS message_bookmarks (
+    bookmark_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    message_timestamp TEXT NOT NULL,
+    message_type TEXT NOT NULL,
+    snippet TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, session_id, message_timestamp, message_type, snippet)
+);
+CREATE INDEX IF NOT EXISTS idx_message_bookmarks_session ON message_bookmarks(user_id, session_id);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;

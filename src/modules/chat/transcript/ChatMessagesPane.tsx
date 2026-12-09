@@ -19,6 +19,7 @@ import ToolGroupContainer from '@/modules/chat/transcript/ToolGroupContainer';
 import LoadAllMessagesOverlay from '@/modules/chat/transcript/LoadAllMessagesOverlay';
 import ChatExportMenu from '@/modules/chat/transcript/ChatExportMenu';
 import { RemoteControlToggle } from '@/modules/chat/transcript/RemoteControlToggle';
+import MessageBookmarksMenu from '@/modules/chat/transcript/MessageBookmarksMenu';
 import { ReloadMessagesButton } from '@/modules/chat/transcript/ReloadMessagesButton';
 import { BackgroundTasksStrip } from '@/modules/chat/transcript/BackgroundTasksStrip';
 
@@ -225,6 +226,7 @@ function ChatMessagesPane({
             {provider === 'claude' && (
               <RemoteControlToggle sessionId={selectedSession?.id || currentSessionId} onOpenShell={onOpenShell} />
             )}
+            <MessageBookmarksMenu />
             {onReloadMessages && <ReloadMessagesButton onReload={onReloadMessages} />}
             <ChatExportMenu
               messages={chatMessages}

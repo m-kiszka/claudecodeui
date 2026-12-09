@@ -1353,6 +1353,20 @@ export function useChatSessionState({
     setVisibleMessageCount((prev) => prev + 100);
   }, []);
 
+  // Takes the user to a message that may not be loaded yet, such as a
+  // bookmarked one: the same path as a sidebar search hit, which loads the
+  // whole transcript when needed and resolves the row from the data. Reading
+  // an older message is scrolling up, so following the bottom stops at once
+  // rather than pulling the view back down while a reply streams.
+  const jumpToMessage = useCallback((target: SearchTarget) => {
+    pendingInitialScrollRef.current = false;
+    isUserScrolledUpRef.current = true;
+    followPinnedRef.current = false;
+    setIsUserScrolledUp(true);
+    searchScrollActiveRef.current = true;
+    setSearchTarget({ ...target });
+  }, []);
+
   // Brings one row into view even when it is outside the visible window or
   // sits in a lazy row that has not mounted: widen the window to include it,
   // then scroll to the row's wrapper, which is in the DOM as soon as the row
@@ -1403,6 +1417,7 @@ export function useChatSessionState({
     visibleMessages,
     loadEarlierMessages,
     revealMessage,
+    jumpToMessage,
     loadAllMessages,
     loadFullTranscript,
     reloadMessagesFromDisk,

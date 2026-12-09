@@ -470,6 +470,39 @@ export type SessionPinRecord = {
 
 // ---------------------------
 
+//----------------- MESSAGE BOOKMARKS ------------
+
+/**
+ * A bookmarked chat message as the Database module stores it, one row per
+ * user, session and message. Providers converts it to the camelCase summary
+ * the chat lists. `message_timestamp` is the row's ISO timestamp and `snippet`
+ * the start of its text: together they locate the message again, since
+ * transcript rows have no id that survives a reload across providers.
+ * `session_id` is the stable app id and follows a rewrite by cascade.
+ */
+export type MessageBookmarkRecord = {
+  bookmark_id: number;
+  session_id: string;
+  message_timestamp: string;
+  message_type: string;
+  snippet: string;
+  created_at: string | null;
+};
+
+/**
+ * The validated fields of a new bookmark, passed from the providers route to
+ * its service and on to the Database module. `messageType` is the chat row
+ * type (`user` or `assistant`); `snippet` is already trimmed and bounded by
+ * the route, so the repository stores it as given.
+ */
+export type MessageBookmarkInput = {
+  messageTimestamp: string;
+  messageType: string;
+  snippet: string;
+};
+
+// ---------------------------
+
 /**
  * One earlier part of a conversation whose context was cleared, shared by the
  * database module (which records it) and the providers module (which reads it

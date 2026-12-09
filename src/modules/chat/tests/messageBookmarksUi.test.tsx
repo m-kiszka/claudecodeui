@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, test, vi } from 'vitest';
+
+import '@/modules/i18n';
+import MessageComponent from '@/modules/chat/transcript/MessageComponent';
+import MessageBookmarksMenu from '@/modules/chat/transcript/MessageBookmarksMenu';
+import { MessageBookmarksContext } from '@/modules/chat/context/MessageBookmarksContext';
+import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
+import type { ChatMessage, MessageBookmark, MessageBookmarksContextValue } from '@/shared/types';
+
+/**
+ * A text message carries a pin that adds it to the conversation's bookmark
+ * list; the list in the header takes the user back to a bookmarked message.
+ */
+
+const userTurn: ChatMessage = { type: 'user', content: 'Plan the database migration', timestamp: '2026-12-01T10:00:00.000Z' };
+const bookmark: MessageBookmark = {
+  bookmarkId: 3, messageTimestamp: '2026-12-01T10:00:00.000Z', messageType: 'user', snippet: 'Plan the database migration', createdAt: null,
+};
+
+function createContextValue(bookmarks: MessageBookmark[]): MessageBookmarksContextValue {
+  return {
+    bookmarks,
+    findBookmark: (message) => (bookmarks.length > 0 && message.content === bookmark.snippet ? bookmark : null),
+    canBookmark: (message) => message.type === 'user' || message.type === 'assistant',
+    toggleBookmark: vi.fn(),
+    removeBookmark: vi.fn(),
+    jumpToBookmark: vi.fn(),
+  };
+}
+
+const renderWith = (value: MessageBookmarksContextValue | null) => render(
+  <UiPreferencesProvider>
+    <MessageBookmarksContext.Provider value={value}>
+      <MessageBookmarksMenu />
+      <MessageComponent message={userTurn} prevMessage={null} createDiff={() => []} provider="claude" />
+    </MessageBookmarksContext.Provider>
+  </UiPreferencesProvider>,
+);
+
+afterEach(cleanup);
+
+test('the pin on a message bookmarks it', () => {
+  const value = createContextValue([]);
+  renderWith(value);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmark this message' }));
+  assert.equal((value.toggleBookmark as ReturnType<typeof vi.fn>).mock.calls[0]?.[0], userTurn);
+  assert.equal(screen.queryByRole('button', { name: /Bookmarked messages/ }), null, 'no list without bookmarks');
+});
+
+test('a bookmarked message shows a pressed pin, and the list jumps to it and removes it', () => {
+  const value = createContextValue([bookmark]);
+  renderWith(value);
+
+  assert.equal(screen.getByRole('button', { name: 'Remove bookmark' }).getAttribute('aria-pressed'), 'true');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmarked messages (1)' }));
+  const list = screen.getByRole('dialog', { name: 'Bookmarks' });
+  fireEvent.click(list.querySelector('li button') as HTMLElement);
+  assert.equal((value.jumpToBookmark as ReturnType<typeof vi.fn>).mock.calls[0]?.[0], bookmark);
+  assert.equal(screen.queryByRole('dialog'), null, 'the list closes on the jump');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmarked messages (1)' }));
+  const removeInList = screen.getByRole('dialog').querySelector('button[aria-label="Remove bookmark"]') as HTMLElement;
+  fireEvent.click(removeInList);
+  assert.equal((value.removeBookmark as ReturnType<typeof vi.fn>).mock.calls[0]?.[0], bookmark);
+});
+
+test('outside a live session, such as an export, there is no pin', () => {
+  renderWith(null);
+  assert.equal(screen.queryByRole('button', { name: 'Bookmark this message' }), null);
+});

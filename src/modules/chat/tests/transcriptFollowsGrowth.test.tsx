@@ -275,3 +275,15 @@ test('scrolling up without a gesture, by the scrollbar or Page Up, still stops f
   await reportResize();
   assert.deepEqual(container.writes, [], 'not pulled back down');
 });
+
+test('jumping to a bookmarked message stops following, so a streaming reply does not pull the view back', async () => {
+  const { rendered, container } = await renderWithContainer(true);
+
+  act(() => (rendered.result.current as unknown as { jumpToMessage: (target: { snippet: string }) => void })
+    .jumpToMessage({ snippet: 'an older message we bookmarked' }));
+  assert.equal(rendered.result.current.isUserScrolledUp, true);
+
+  container.grow(300);
+  await reportResize();
+  assert.deepEqual(container.writes, [], 'the jump target stays in view');
+});

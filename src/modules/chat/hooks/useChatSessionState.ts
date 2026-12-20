@@ -486,6 +486,8 @@ export function useChatSessionState({
   const lastUpwardGestureAtRef = useRef(0);
   /** Where the last scroll event left the view; null until one arrives. */
   const lastScrollTopRef = useRef<number | null>(null);
+  /** The content height at that event; null until one arrives. */
+  const lastScrollHeightRef = useRef<number | null>(null);
 
   const scrollToBottom = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -504,6 +506,15 @@ export function useChatSessionState({
     pendingInitialScrollRef.current = false;
     isUserScrolledUpRef.current = false;
     lastUpwardGestureAtRef.current = 0;
+    // A jump or an older page still waiting to place the view would block
+    // following, or pull the view away again; the button overrides both.
+    pendingScrollRestoreRef.current = null;
+    if (searchScrollTimerRef.current) {
+      clearTimeout(searchScrollTimerRef.current);
+      searchScrollTimerRef.current = null;
+    }
+    searchScrollActiveRef.current = false;
+    setSearchTarget(null);
     setIsUserScrolledUp(false);
     scrollToBottom();
     if (allMessagesLoaded) {
@@ -602,8 +613,16 @@ export function useChatSessionState({
     // bottom, and following stopped for good.
     // Before the first event, the position the last render recorded.
     const previousTop = lastScrollTopRef.current ?? scrollPositionRef.current.top;
+    const previousHeight = lastScrollHeightRef.current ?? scrollPositionRef.current.height;
     lastScrollTopRef.current = container.scrollTop;
-    const movedUp = container.scrollTop < previousTop - 1;
+    lastScrollHeightRef.current = container.scrollHeight;
+    // The browser moves the view up by itself when content above it shrinks:
+    // past the message window's size, every new message removes the oldest
+    // row. So a move that comes with a height change is not taken for the
+    // user's. Wheel and touch are caught by their own handler, and a scrollbar
+    // drag or Page Up sends further events with the height unchanged.
+    const movedUp = container.scrollTop < previousTop - 1
+      && container.scrollHeight === previousHeight;
     if (nearBottom || movedUp) {
       // Synced here too, not only by the mirroring effect: a deferred
       // scroll-to-bottom firing before that effect runs would pull the view back.
@@ -687,7 +706,7 @@ export function useChatSessionState({
   }, [handleScroll, isActive]);
 
   /**
-   * Follows content that grows without a new message being added: a reply
+   * Follows content that resizes without a new message being added: a reply
    * streaming into its row, a tool result expanding, markdown or images that
    * finish rendering late. The effects keyed on `chatMessages.length` never
    * see these, so the newest text slid below the fold while the user was at
@@ -706,14 +725,16 @@ export function useChatSessionState({
     const handleContentResize = () => {
       const height = container.scrollHeight;
       const clientHeight = container.clientHeight;
-      const grew = height > lastHeight;
+      // Shorter content counts too: a tall old row leaving the message window
+      // can outweigh the new message, which still lands below the fold.
+      const contentResized = height !== lastHeight;
       // The pane itself gets shorter when the composer grows (wrapped text,
       // a queued card, a banner) or the soft keyboard opens; on a narrow
       // screen that alone hides the newest message.
       const shrank = clientHeight < lastClientHeight;
       lastHeight = height;
       lastClientHeight = clientHeight;
-      if ((!grew && !shrank) || isUserScrolledUpRef.current) return;
+      if ((!contentResized && !shrank) || isUserScrolledUpRef.current) return;
       // Older pages and search jumps place the view themselves.
       if (isLoadingMoreRef.current || pendingScrollRestoreRef.current || searchScrollActiveRef.current) return;
 
@@ -785,8 +806,23 @@ export function useChatSessionState({
       container.scrollTop = isUserScrolledUp
         ? scrollPositionRef.current.top
         : container.scrollHeight;
+      return;
     }
-  }, [chatMessages.length, isActive, isUserScrolledUp]);
+
+    // Scrolled within the commit that adds a message, so the scroll event that
+    // follows already finds the view at the bottom. Left to the later effects,
+    // the browser's own adjustment for a row removed at the top was reported
+    // first and read as the user scrolling up.
+    if (
+      !isUserScrolledUp
+      && !isUserScrolledUpRef.current
+      && !isLoadingMoreRef.current
+      && !searchScrollActiveRef.current
+      && shouldFollowBottom()
+    ) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [chatMessages.length, isActive, isUserScrolledUp, shouldFollowBottom]);
 
   // Reset scroll/pagination state on session change
   useEffect(() => {
@@ -814,6 +850,7 @@ export function useChatSessionState({
     wasNearTopRef.current = false;
     followPinnedRef.current = false;
     lastScrollTopRef.current = null;
+    lastScrollHeightRef.current = null;
     setIsUserScrolledUp(false);
   }, [selectedProject?.projectId, selectedSession?.id]);
 

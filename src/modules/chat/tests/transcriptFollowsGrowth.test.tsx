@@ -63,6 +63,14 @@ function createContainer(clientHeight: number) {
       scrollHeight += by;
     },
     shrink,
+    /**
+     * A row leaves the top of the message window while one arrives at the end:
+     * scroll anchoring moves the view up by the removed height on its own.
+     */
+    slideWindow: (removed: number, added: number) => {
+      scrollHeight += added - removed;
+      scrollTop -= removed;
+    },
   };
 }
 
@@ -110,7 +118,7 @@ async function renderWithContainer(autoScroll: boolean) {
   rendered.rerender({ isActive: true });
   await act(async () => {});
   container.writes.length = 0;
-  return { rendered, container };
+  return { rendered, container, store };
 }
 
 const reportResize = () => act(() => {
@@ -286,4 +294,48 @@ test('jumping to a bookmarked message stops following, so a streaming reply does
   container.grow(300);
   await reportResize();
   assert.deepEqual(container.writes, [], 'the jump target stays in view');
+});
+
+const fireScroll = (rendered: Awaited<ReturnType<typeof renderWithContainer>>['rendered']) => act(async () => {
+  await (rendered.result.current as unknown as { handleScroll: () => Promise<void> }).handleScroll();
+});
+
+test('an old row leaving the message window does not count as the user scrolling up', async () => {
+  // Past 100 messages every new one drops the oldest row, and the browser
+  // moves the view up by its height.
+  const { rendered, container } = await renderWithContainer(true);
+  container.slideWindow(500, 160);
+  await fireScroll(rendered);
+
+  assert.equal(rendered.result.current.isUserScrolledUp, false, 'still following');
+  await reportResize();
+  assert.deepEqual(container.writes, [660], 'the new message is in view although the content got shorter');
+});
+
+test('the scroll-to-bottom button drops a jump still in progress and follows again', async () => {
+  const { rendered, container } = await renderWithContainer(true);
+  act(() => (rendered.result.current as unknown as { jumpToMessage: (target: { snippet: string }) => void })
+    .jumpToMessage({ snippet: 'an older message we bookmarked' }));
+  act(() => rendered.result.current.scrollToBottomAndReset());
+  container.writes.length = 0;
+
+  container.grow(300);
+  await reportResize();
+  assert.deepEqual(container.writes, [1300], 'followed');
+});
+
+test('a new message is scrolled to before the browser can report a moved view', async () => {
+  // A removed row as tall as the added one leaves the height unchanged, so
+  // neither the resize observer nor a height check can tell it from scrolling.
+  const { rendered, container, store } = await renderWithContainer(true);
+  container.slideWindow(160, 160);
+  store.getMessages.mockReturnValue([{
+    id: 'm1', sessionId: 'session-a', provider: 'claude', kind: 'text', role: 'assistant',
+    content: 'Newest reply', timestamp: '2026-01-01T00:00:00.000Z',
+  }] as never);
+  rendered.rerender({ isActive: true });
+
+  assert.deepEqual(container.writes, [1000], 'scrolled in the same commit');
+  await fireScroll(rendered);
+  assert.equal(rendered.result.current.isUserScrolledUp, false, 'still following');
 });

@@ -30,6 +30,8 @@ export type UserPreferences = {
   selectedProvider: string;
   /** What the chat's Continue sends after a usage limit refused a turn. */
   rateLimitContinuePrompt: string;
+  /** The font names the user typed for chat messages; empty means the default. */
+  chatFontFamily: string;
 };
 
 export type UserPreferenceKey = keyof UserPreferences;
@@ -71,6 +73,8 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
   selectedProvider: 'selected-provider',
   // Unused: added after the migration, so there is nothing to seed it from.
   rateLimitContinuePrompt: '',
+  // Unused: this preference was never kept in localStorage.
+  chatFontFamily: '',
 };
 
 const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as UserPreferenceKey[];
